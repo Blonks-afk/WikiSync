@@ -25,7 +25,8 @@
 package com.andmcadams.wikisync;
 
 import com.andmcadams.wikisync.dps.DpsDataFetcher;
-import com.andmcadams.wikisync.dps.WebSocketManager;
+import com.andmcadams.wikisync.location.LocationDataFetcher;
+import com.andmcadams.wikisync.ws.handler.WebSocketManager;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.google.inject.Provides;
@@ -79,6 +80,9 @@ public class WikiSyncPlugin extends Plugin
 
 	@Inject
 	private DpsDataFetcher dpsDataFetcher;
+
+    @Inject
+    private LocationDataFetcher locationDataFetcher;
 
 	@Inject
 	private WikiSyncConfig config;
@@ -159,6 +163,7 @@ public class WikiSyncPlugin extends Plugin
 		webSocketManager.startUp();
 		eventBus.register(webSocketManager);
 		eventBus.register(dpsDataFetcher);
+        eventBus.register(locationDataFetcher);
 		webSocketStarted = true;
 	}
 
@@ -177,6 +182,7 @@ public class WikiSyncPlugin extends Plugin
 		webSocketManager.shutDown();
 		eventBus.unregister(webSocketManager);
 		eventBus.unregister(dpsDataFetcher);
+        eventBus.unregister(locationDataFetcher);
 		webSocketStarted = false;
 	}
 

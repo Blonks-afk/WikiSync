@@ -1,4 +1,4 @@
-package com.andmcadams.wikisync.dps.messages;
+package com.andmcadams.wikisync.ws.messages;
 
 import lombok.Value;
 

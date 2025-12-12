@@ -1,6 +1,8 @@
-package com.andmcadams.wikisync.dps.ws;
+package com.andmcadams.wikisync.ws;
 
 import java.net.InetSocketAddress;
+
+import com.andmcadams.wikisync.ws.handler.WSHandler;
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;

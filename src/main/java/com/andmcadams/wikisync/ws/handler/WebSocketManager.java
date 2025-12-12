@@ -1,16 +1,21 @@
-package com.andmcadams.wikisync.dps;
+package com.andmcadams.wikisync.ws.handler;
 
+import com.andmcadams.wikisync.dps.DpsDataFetcher;
 import com.andmcadams.wikisync.dps.messages.response.GetPlayer;
-import com.andmcadams.wikisync.dps.messages.Request;
+import com.andmcadams.wikisync.location.LocationDataFetcher;
+import com.andmcadams.wikisync.location.messages.response.BoatLocationChanged;
+import com.andmcadams.wikisync.location.messages.response.PlayerLocationChanged;
+import com.andmcadams.wikisync.ws.WSWebsocketServer;
+import com.andmcadams.wikisync.ws.messages.Request;
 import com.andmcadams.wikisync.dps.messages.response.UsernameChanged;
-import com.andmcadams.wikisync.dps.ws.WSHandler;
-import com.andmcadams.wikisync.dps.ws.WSWebsocketServer;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.util.concurrent.ThreadFactoryBuilder;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.security.*;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -18,12 +23,16 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.Subscribe;
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
+import org.java_websocket.server.DefaultSSLWebSocketServerFactory;
 
 @Slf4j
 @Singleton
@@ -34,12 +43,13 @@ public class WebSocketManager implements WSHandler
 	private final static int PORT_MIN = 37767;
 	private final static int PORT_MAX = 37776;
 
-	private final static Set<String> ALLOWED_ORIGIN_HOSTS = ImmutableSet.of("localhost", "dps.osrs.wiki", "tools.runescape.wiki");
+	private final static Set<String> ALLOWED_ORIGIN_HOSTS = ImmutableSet.of("localhost", "dps.osrs.wiki", "tools.runescape.wiki", "oldschool.runescape.wiki");
 
 	private final AtomicBoolean serverActive = new AtomicBoolean(false);
 
 	private final Gson gson;
 	private final DpsDataFetcher dpsDataFetcher;
+    private final LocationDataFetcher locationDataFetcher;
 
 	private int nextPort;
 
@@ -50,8 +60,7 @@ public class WebSocketManager implements WSHandler
 
 	private static final ExecutorService executorService = Executors.newSingleThreadExecutor(new ThreadFactoryBuilder().setDaemon(true).setNameFormat("wikisync-dps-manager-%d").build());
 
-	public void startUp()
-	{
+	public void startUp() {
 		this.nextPort = PORT_MIN;
 		// Just in case we are in a bad state, let's try to stop any active server.
 		stopServer();
@@ -69,16 +78,28 @@ public class WebSocketManager implements WSHandler
 	 * running or starting, then do nothing. Then method is meant to be called regularly, so it will happily do nothing
 	 * on any specific run.
 	 */
-	public void ensureActive()
-	{
+	public void ensureActive() {
 		if (!serverActive.compareAndExchange(false, true))
 		{
-			this.server = new WSWebsocketServer(this.nextPort++, this);
-			this.server.start();
-			log.debug("WSWSS attempting to start at: {}", this.server.getAddress());
-			if (this.nextPort > PORT_MAX) {
-				this.nextPort = PORT_MIN;
-			}
+            try {
+                this.server = new WSWebsocketServer(this.nextPort++, this);
+
+                KeyStore ks = KeyStore.getInstance("JKS");
+                ks.load(getClass().getClassLoader().getResourceAsStream("keystore.jks"), "password".toCharArray());
+                KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+                kmf.init(ks, "password".toCharArray());
+                SSLContext sslContext = SSLContext.getInstance("TLS");
+                sslContext.init(kmf.getKeyManagers(), null, null);
+                this.server.setWebSocketFactory(new DefaultSSLWebSocketServerFactory(sslContext));
+                this.server.start();
+                log.debug("WSWSS attempting to start at: {}", this.server.getAddress());
+                if (this.nextPort > PORT_MAX) {
+                    this.nextPort = PORT_MIN;
+                }
+            } catch (Exception ex) {
+                log.debug("Exception while starting WSWSS: " + ex.getMessage(), ex);
+            }
+
 		}
 	}
 
@@ -92,6 +113,27 @@ public class WebSocketManager implements WSHandler
 			});
 		}
 	}
+
+    @Subscribe
+    public void onPlayerLocationChanged(PlayerLocationChanged e) {
+        if (serverActive.get())
+        {
+            executorService.submit(()->{
+                log.debug(gson.toJson(e));
+                this.server.broadcast(gson.toJson(e));
+            });
+        }
+    }
+
+    @Subscribe
+    public void onBoatLocationChanged(BoatLocationChanged e) {
+        if (serverActive.get())
+        {
+            executorService.submit(()->{
+                this.server.broadcast(gson.toJson(e));
+            });
+        }
+    }
 
 	@Override
 	public void onOpen(WebSocket conn, ClientHandshake handshake)
