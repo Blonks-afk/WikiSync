@@ -7,12 +7,18 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
 import net.runelite.api.annotations.Component;
+import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ScriptPostFired;
+import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.*;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Slf4j
 public class SyncButtonManager {
@@ -51,6 +57,11 @@ public class SyncButtonManager {
     private final Client client;
     private final ClientThread clientThread;
     private final EventBus eventBus;
+
+    private boolean advLogLoaded = false;
+    private boolean pohOwner = false;
+    private static final Pattern ADVENTURE_LOG_TITLE_PATTERN = Pattern.compile("The Exploits of (.+)");
+    private static final int ADV_LOG_EXPLOITS_TEXT_INDEX = 1;
 
     @Getter
     @Setter
@@ -106,14 +117,50 @@ public class SyncButtonManager {
             addButton(screen, onClick);
         }
     }
+
+    @Subscribe
+    public void onWidgetLoaded(WidgetLoaded widget) {
+        if (widget.getGroupId() == InterfaceID.MENU) {
+            advLogLoaded = true;
+        }
+    }
+
+    @Subscribe
+    public void onGameTick(GameTick event) {
+        if (client.getLocalPlayer() == null) {
+            return;
+        }
+
+        if (!advLogLoaded) {
+            return;
+        }
+
+        advLogLoaded = false;
+        Widget adventureLogWidget = client.getWidget(InterfaceID.Menu.LJ_LAYER2);
+
+        if (adventureLogWidget == null) {
+            return;
+        }
+
+        Matcher advLogExploitsText = ADVENTURE_LOG_TITLE_PATTERN.matcher(adventureLogWidget.getChild(ADV_LOG_EXPLOITS_TEXT_INDEX).getText());
+
+        if (!advLogExploitsText.find()) {
+            return;
+        }
+
+        pohOwner = advLogExploitsText.group(1).equals(client.getLocalPlayer().getName());
+    }
+
     @Subscribe
     public void onScriptPostFired(ScriptPostFired scriptPostFired)
     {
-        if (scriptPostFired.getScriptId() == COLLECTION_LOG_SETUP)
+        if (scriptPostFired.getScriptId() != COLLECTION_LOG_SETUP)
         {
-            removeButton();
-            addButton(Screen.COLLECTION_LOG, this::onButtonClick);
+            return;
         }
+
+        removeButton();
+        addButton(Screen.COLLECTION_LOG, this::onButtonClick);
     }
 
     void onButtonClick() {
@@ -125,6 +172,11 @@ public class SyncButtonManager {
 
     void addButton(Screen screen, Runnable onClick)
     {
+        // if the player is NOT in their own POH and the clog was opened via a POH collection log hotspot, do not draw
+        if (!pohOwner && client.getVarbitValue(VarbitID.COLLECTION_POH_HOST_BOOK_OPEN) == 1) {
+            return;
+        }
+
         Widget parent = client.getWidget(screen.getParentId());
         Widget searchButton = client.getWidget(screen.getSearchButtonId());
         Widget collectionLogContainer = client.getWidget(screen.getCollectionLogContainer());
